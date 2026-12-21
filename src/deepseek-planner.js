@@ -3,7 +3,7 @@ import {
   validateDailyPlan,
 } from "./daily-plans.js";
 import { obligationPlanForChoice } from "./obligations.js";
-import { bestObligationOrder, projectObligationOrder } from "./travel.js";
+import { bestObligationOrder, nextPlanningTurn, projectObligationOrder } from "./travel.js";
 
 export const DEEPSEEK_API_URL = "https://api.deepseek.com/chat/completions";
 export const DEFAULT_DEEPSEEK_MODEL = "deepseek-v4-flash";
@@ -105,7 +105,7 @@ function competingObligations(state, resident, selectedId) {
 }
 
 function decisionObligations(state, resident, primary, now) {
-  const nextPlanningAt = new Date(new Date(now).getTime() + 24 * 60 * 60 * 1000);
+  const nextPlanningAt = nextPlanningTurn(state, resident, now);
   const competing = (state.obligations ?? [])
     .filter((candidate) => (
       candidate.ownerId === resident.id
@@ -256,7 +256,7 @@ export function buildDeepSeekContext({ state, resident, now, obligation } = {}) 
     },
     competingObligations: competingObligations(state, resident, obligation.id),
     decisionWindow: {
-      nextPlanningAt: new Date(new Date(now).getTime() + 24 * 60 * 60 * 1000).toISOString(),
+      nextPlanningAt: nextPlanningTurn(state, resident, now).toISOString(),
       rule: "The selected commitment is attempted first and deterministic code queues the others afterward. Every offered ordering misses at least one deadline; choose which consequence Sal should accept.",
     },
     legalChoices: legalObligationChoices(state, resident, obligation, now),
@@ -345,6 +345,16 @@ function parsedChoiceToDailyPlan(parsed, { state, resident, now, obligation }) {
   });
 }
 
+/** Settle with `promise`, or reject as soon as `signal` aborts. */
+export function beforeAbort(promise, signal) {
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
 /**
  * Make one bounded DeepSeek request and return the normal daily-plan shape.
  * The caller owns the fallback policy; this adapter only reports failures.
@@ -366,6 +376,7 @@ export async function createDeepSeekPlan({
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   let response;
+  let rawBody;
   try {
     response = await fetchImpl(DEEPSEEK_API_URL, {
       method: "POST",
@@ -384,18 +395,16 @@ export async function createDeepSeekPlan({
       }),
       signal: controller.signal,
     });
+    // The deadline covers the body too: headers can arrive promptly from a
+    // provider that then stalls, and the town's alarm waits on this call.
+    rawBody = await beforeAbort(response.text(), controller.signal);
   } catch (error) {
-    const code = error?.name === "AbortError" ? "timeout" : "network_error";
+    const code = error?.name === "AbortError"
+      ? "timeout"
+      : response ? "invalid_response" : "network_error";
     throw fail(code, `DeepSeek request failed: ${code}`, {}, error);
   } finally {
     clearTimeout(timeout);
-  }
-
-  let rawBody;
-  try {
-    rawBody = await response.text();
-  } catch (error) {
-    throw fail("invalid_response", "DeepSeek response could not be read", {}, error);
   }
 
   let payload = null;

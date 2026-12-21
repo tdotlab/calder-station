@@ -1,6 +1,6 @@
-import { spreadDailyDecisionTimes } from "./scheduler.js";
+import { nextDecisionTime } from "./scheduler.js";
 import { TOWN_SEED_REVISION, townSeed } from "./demo-data.js";
-import { normalizeDailyPlan } from "./daily-plans.js";
+import { HARD_FATIGUE, HARD_HUNGER, normalizeDailyPlan } from "./daily-plans.js";
 import {
   expireOverdueObligations,
   materializeObligation,
@@ -72,21 +72,7 @@ function residentIds(state) {
 }
 
 function nextRoutineDecision(state, residentId, after, ids = residentIds(state)) {
-  const reference = asDate(after);
-
-  for (let dayOffset = 0; dayOffset < 370; dayOffset += 1) {
-    const day = new Date(Date.UTC(
-      reference.getUTCFullYear(),
-      reference.getUTCMonth(),
-      reference.getUTCDate() + dayOffset,
-    ));
-    const slot = spreadDailyDecisionTimes({ day, residentIds: ids })
-      .find((candidate) => candidate.residentId === residentId);
-
-    if (slot && slot.scheduledAt > reference) return slot.scheduledAt;
-  }
-
-  throw new RangeError(`Unable to schedule resident: ${residentId}`);
+  return nextDecisionTime({ residentId, residentIds: ids, after });
 }
 
 function cloneTown(state) {
@@ -219,19 +205,29 @@ function updateLocation(resident, location) {
   resident.y = location.y;
 }
 
-function applyNeeds(state, minutes) {
-  if (minutes <= 0) return;
-  const hours = minutes / HOUR_MINUTES;
+function wholeUnitsBetween(from, to, perHour) {
+  const perMs = perHour / (HOUR_MINUTES * MINUTE_MS);
+  return Math.floor(to.getTime() * perMs) - Math.floor(from.getTime() * perMs);
+}
+
+// Needs are whole numbers, and the clock is cut into uneven slices by every
+// resident's events. Count the whole units between two instants on the world
+// clock instead of rounding each slice, so the same hour costs the same amount
+// however often it is interrupted.
+function applyNeeds(state, from, to) {
+  if (to <= from) return;
+  const recovered = wholeUnitsBetween(from, to, 4);
+  const spent = wholeUnitsBetween(from, to, 2);
 
   for (const resident of state.residents) {
     const resting = resident.lastAction === "rest";
-    resident.energy = clamp(Math.round(resident.energy + (resting ? 4 : -2) * hours));
-    resident.hunger = clamp(Math.round(resident.hunger + 2 * hours));
+    resident.energy = clamp(resident.energy + (resting ? recovered : -spent));
+    resident.hunger = clamp(resident.hunger + spent);
   }
 }
 
 function legalIntentFor(resident, intent) {
-  if (intent.action !== "eat" && resident.hunger >= 94) {
+  if (intent.action !== "eat" && resident.hunger >= HARD_HUNGER) {
     return {
       action: "eat",
       locationId: resident.locationId,
@@ -240,7 +236,7 @@ function legalIntentFor(resident, intent) {
       mood: "Content",
     };
   }
-  if (["work", "deliver", "observe"].includes(intent.action) && resident.energy <= 12) {
+  if (["work", "deliver", "observe"].includes(intent.action) && resident.energy <= HARD_FATIGUE) {
     return {
       action: "rest",
       locationId: resident.homeLocationId,
@@ -536,9 +532,9 @@ async function executeReflection(state, resident, reflectionAdapter, reflectionP
       note: "ordinary routines still deserve attention",
       modelTelemetry: {
         attempted: true,
-        fallback: true,
         model: error?.telemetry?.model ?? null,
         ...(error?.telemetry ?? {}),
+        fallback: true,
         errorCode: error?.code ?? "reflection_failed",
       },
     };
@@ -554,7 +550,7 @@ async function executeReflection(state, resident, reflectionAdapter, reflectionP
 
 function queueEntryFor(resident, plan, action, sequence, timing) {
   const obligationDecision = plan.obligationDecisions?.find(({ actionIndex }) => actionIndex === sequence)
-    ?? (sequence === 0 ? plan.obligationDecision : null);
+    ?? (sequence === 0 && !plan.obligationDecisions ? plan.obligationDecision : null);
   return {
     id: `${resident.id}-plan-${resident.planCount}-action-${sequence + 1}`,
     sequence,
@@ -972,7 +968,7 @@ export async function advanceTown(state, {
       ? asDate(work.resident.nextPlanAt)
       : asDate(work.resident.actionQueue[0].scheduledAt);
     const effectiveAt = scheduledAt < cursor ? cursor : scheduledAt;
-    applyNeeds(next, (effectiveAt.getTime() - cursor.getTime()) / MINUTE_MS);
+    applyNeeds(next, cursor, effectiveAt);
     advanceCausalState(next, effectiveAt);
 
     if (work.kind === "plan") {
@@ -987,7 +983,7 @@ export async function advanceTown(state, {
     cursor = effectiveAt;
   }
 
-  applyNeeds(next, (to.getTime() - cursor.getTime()) / MINUTE_MS);
+  applyNeeds(next, cursor, to);
   advanceCausalState(next, to);
   next.now = to.toISOString();
   next.day = simulationDay(next.startedAt, to);
@@ -1129,7 +1125,7 @@ export function reconcileTownWithSeed(state, { seedData = townSeed } = {}) {
   }
   for (const obligationSeed of seedData.obligations ?? []) {
     if (obligationIds.has(obligationSeed.id)) continue;
-    next.obligations.push(materializeObligation(obligationSeed, next.startedAt));
+    next.obligations.push(materializeObligation(obligationSeed, next.now));
     obligationIds.add(obligationSeed.id);
     changes.obligations += 1;
   }

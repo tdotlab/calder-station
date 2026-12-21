@@ -1,4 +1,5 @@
 import {
+  beforeAbort,
   DeepSeekPlannerError,
   DEFAULT_DEEPSEEK_MODEL,
   MODEL_TIMEOUT_MS,
@@ -133,6 +134,11 @@ function withTimeout(fetchImpl, timeoutMs, options) {
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   return Promise.resolve()
     .then(() => fetchImpl(DEEPSEEK_REFLECTION_API_URL, { ...options, signal: controller.signal }))
+    .then(async (response) => ({
+      ok: response.ok,
+      status: response.status,
+      rawBody: await beforeAbort(response.text(), controller.signal),
+    }))
     .finally(() => clearTimeout(timer));
 }
 
@@ -180,15 +186,9 @@ export async function createDeepSeekReflection({
     const code = error?.name === "AbortError" ? "timeout" : "network_error";
     throw fail(code, `DeepSeek reflection request failed: ${code}`, { attempted: true, fallback: false, model }, error);
   }
-  let rawBody;
-  try {
-    rawBody = await response.text();
-  } catch (error) {
-    throw fail("invalid_provider_json", "DeepSeek returned an invalid response body", { attempted: true, fallback: false, model }, error);
-  }
   let payload;
   try {
-    payload = JSON.parse(rawBody);
+    payload = JSON.parse(response.rawBody);
   } catch (error) {
     if (!response.ok) throw fail(`http_${response.status}`, `DeepSeek returned HTTP ${response.status}`);
     throw fail("invalid_provider_json", "DeepSeek response was not JSON", {}, error);

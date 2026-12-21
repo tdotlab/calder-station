@@ -1,4 +1,6 @@
 import {
+  HARD_FATIGUE,
+  HARD_HUNGER,
   MAX_PLAN_ACTIONS,
   OBLIGATION_CHOICES,
   scriptedDailyPlan,
@@ -10,6 +12,8 @@ import {
 } from "./travel.js";
 
 const MINUTE_MS = 60 * 1000;
+// Hunger a resident can gain while walking across town to the commitment.
+const WALKING_HUNGER = 4;
 
 export const RENEWAL_COOLDOWN_MINUTES = 6 * 60;
 // Keep a renewal chain bounded, while allowing a single commitment series to
@@ -59,6 +63,35 @@ export function openObligationFor(state, residentId) {
   return (state.obligations ?? [])
     .filter((obligation) => obligation.ownerId === residentId && obligation.status === "open")
     .sort((left, right) => String(left.dueAt).localeCompare(String(right.dueAt)) || left.id.localeCompare(right.id))[0];
+}
+
+/**
+ * A starving or exhausted resident cannot act on a promise, not even to report
+ * a delay: the executor turns the first action into a meal or a rest. Plan that
+ * recovery openly and put the commitment after it.
+ */
+export function recoveryAction(resident) {
+  if (resident.hunger >= HARD_HUNGER - WALKING_HUNGER) {
+    return {
+      action: "eat",
+      locationId: resident.locationId,
+      offsetMinutes: 0,
+      reason: "nothing else can happen before a meal",
+      status: "Stopping to eat",
+      mood: "Content",
+    };
+  }
+  if (resident.energy <= HARD_FATIGUE) {
+    return {
+      action: "rest",
+      locationId: resident.homeLocationId,
+      offsetMinutes: 0,
+      reason: "nothing else can happen before some rest",
+      status: "Taking a necessary rest",
+      mood: "Calm",
+    };
+  }
+  return null;
 }
 
 /**
@@ -119,11 +152,14 @@ export function obligationPlanForChoice({
       actionForObligation(candidate, index)
     ))
     : [action];
+  const recovery = recoveryAction(resident);
   const routine = base.actions.slice(1);
   const rest = [...routine].reverse().find(({ action: routineAction }) => routineAction === "rest") ?? null;
   const nonRest = routine.filter((candidate) => candidate !== rest);
-  const routineCapacity = Math.max(0, MAX_PLAN_ACTIONS - commitmentActions.length - (rest ? 1 : 0));
-  const actions = [...commitmentActions, ...nonRest.slice(0, routineCapacity), ...(rest ? [rest] : [])]
+  const routineCapacity = Math.max(0, (
+    MAX_PLAN_ACTIONS - commitmentActions.length - (rest ? 1 : 0) - (recovery ? 1 : 0)
+  ));
+  const actions = [...(recovery ? [recovery] : []), ...commitmentActions, ...nonRest.slice(0, routineCapacity), ...(rest ? [rest] : [])]
     .slice(0, MAX_PLAN_ACTIONS)
     .sort((left, right) => (left.offsetMinutes ?? 0) - (right.offsetMinutes ?? 0));
   const obligationDecisions = fulfilling
@@ -181,7 +217,14 @@ export function scriptedObligationPlan({ town, resident, now } = {}) {
   const obligation = strainedFirst ?? route?.order[0] ?? openObligationFor(town, resident.id);
   if (!obligation) return scriptedDailyPlan({ town, resident, now });
 
-  const canTakeDirectRoute = resident.energy > 35 && resident.hunger < 94;
+  const starving = resident.hunger >= HARD_HUNGER;
+  // A starving resident spends the day on food. The promise can wait for the
+  // next turn if there is one before it is due; otherwise the delay is reported.
+  if (starving && !due.some(({ id }) => id === obligation.id)) {
+    return scriptedDailyPlan({ town, resident, now });
+  }
+
+  const canTakeDirectRoute = resident.energy > 35 && !starving;
   return obligationPlanForChoice({
     town,
     resident,
@@ -334,7 +377,7 @@ export function renewObligations(state, at) {
     .sort((left, right) => String(left.resolvedAt).localeCompare(String(right.resolvedAt)));
 
   for (const obligation of resolved) {
-    if ((state.obligations ?? []).filter(({ status }) => status === "open").length + created.length >= MAX_OPEN_OBLIGATIONS) break;
+    if ((state.obligations ?? []).filter(({ status }) => status === "open").length >= MAX_OPEN_OBLIGATIONS) break;
     const next = renewalCandidate(state, obligation, at);
     if (!next) continue;
     state.obligations.push(next);

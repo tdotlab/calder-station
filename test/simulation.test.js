@@ -7,6 +7,7 @@ import {
   advanceTown,
   createInitialTown,
   eventView,
+  reconcileTownWithSeed,
   runPreview,
   townView,
 } from "../src/simulation.js";
@@ -130,4 +131,27 @@ test("views keep town state and newest-first events separate", async () => {
   assert.equal(town.relationships.length, 27);
   assert.equal(events[0].at >= events.at(-1).at, true);
   assert.equal(events.length, state.events.length);
+});
+
+test("a day costs the same however finely the clock is cut", async () => {
+  const run = async (minutes) => {
+    let state = createInitialTown();
+    for (let elapsed = 0; elapsed < 3 * 24 * 60; elapsed += minutes) {
+      state = await advanceTown(state, { minutes });
+    }
+    return state.residents.map(({ id, energy, hunger, actionCount }) => ({ id, energy, hunger, actionCount }));
+  };
+  const daily = await run(24 * 60);
+  assert.deepEqual(await run(60), daily);
+  assert.deepEqual(await run(10), daily);
+});
+
+test("an obligation authored after the town began starts its clock when it arrives", async () => {
+  const stored = createInitialTown();
+  stored.now = "2027-03-01T00:00:00.000Z";
+  stored.obligations = [];
+  const { state } = reconcileTownWithSeed(stored);
+  const notice = state.obligations.find(({ id }) => id === "obligation-sal-vey-notice");
+  assert.equal(notice.createdAt, stored.now);
+  assert.equal(notice.dueAt, "2027-03-01T12:00:00.000Z");
 });

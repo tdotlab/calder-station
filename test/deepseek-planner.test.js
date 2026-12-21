@@ -195,3 +195,16 @@ test("a slow provider request is cut off once", async () => {
     (error) => error.code === "timeout",
   );
 });
+
+test("a provider that stalls after its headers is cut off too", async () => {
+  const input = modelInput();
+  await assert.rejects(
+    createDeepSeekPlan({
+      ...input,
+      env,
+      timeoutMs: 5,
+      fetchImpl: async () => ({ ok: true, status: 200, text: () => new Promise(() => {}) }),
+    }),
+    (error) => error.code === "timeout",
+  );
+});

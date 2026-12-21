@@ -87,7 +87,7 @@ one bounded focus field through the same engine:
 npm run evaluate:reflection -- --days 90 --interval 24
 ```
 
-Reports track event volume, resident plans and actions, relationship changes, commitment outcomes and generations, activity by place, model attempts and fallbacks, token use, need ranges, queue state, and invariant failures. They also measure exact event-template concentration, repeated daily action patterns, relationship saturation, conversation coverage versus broader causal relationship activity, per-resident meaningful history, and participation by place. Runs are seedable and replayable so rule changes can be compared without inventing a second fake simulation for testing.
+Reports track event volume, resident plans and actions, relationship changes, commitment outcomes and generations, activity by place, model attempts and fallbacks, token use, need ranges, queue state, and invariant failures. They also measure exact event-template concentration, repeated daily action patterns, relationship saturation, conversation coverage versus broader causal relationship activity, per-resident meaningful history, and participation by place. Runs are deterministic and replayable, so rule changes can be compared without inventing a second fake simulation for testing. `--seed` only labels a run for now: every run follows the same authored schedule.
 
 The public resident register keeps recent town records separate from a capped personal turning-point list. Model choices, fallbacks, broken promises, and obligation interruptions therefore remain legible after ordinary town traffic has pushed their source event outside the newest 200 journal entries.
 
