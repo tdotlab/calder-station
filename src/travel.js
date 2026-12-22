@@ -1,3 +1,5 @@
+import { nextDecisionTime } from "./scheduler.js";
+
 const MINUTE_MS = 60 * 1000;
 const NEXT_TURN_MINUTES = 24 * 60;
 
@@ -25,10 +27,22 @@ export function serviceMinutesFor(action) {
   return ACTION_DURATION_MINUTES[action] ?? 30;
 }
 
+/**
+ * When the resident will next get to plan. Planning slots rotate daily, so the
+ * gap between two turns runs from under two hours to almost two days.
+ */
+export function nextPlanningTurn(town, resident, now) {
+  const residentIds = (town?.residents ?? []).map(({ id }) => id);
+  if (!residentIds.includes(resident?.id)) {
+    return new Date(new Date(now).getTime() + NEXT_TURN_MINUTES * MINUTE_MS);
+  }
+  return nextDecisionTime({ residentId: resident.id, residentIds, after: now });
+}
+
 export function obligationsBeforeNextTurn(town, resident, now, limit = 3) {
   const planningAt = new Date(now);
   if (Number.isNaN(planningAt.getTime())) return [];
-  const boundary = planningAt.getTime() + NEXT_TURN_MINUTES * MINUTE_MS;
+  const boundary = nextPlanningTurn(town, resident, planningAt).getTime();
   return (town?.obligations ?? [])
     .filter((obligation) => (
       obligation.ownerId === resident?.id

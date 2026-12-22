@@ -57,6 +57,14 @@ Success means a fresh staging Calder Station can run for 90 simulated days, prod
   for the tiny Sal/June cohort, records cache-aware usage and focal deltas as a
   workflow artifact, and never enables the reflection policy in the live town.
 
+## Rules audit — 2026-12-21
+
+- Needs were rounded on every slice of the clock, so the hourly production heartbeat and the daily scenario runner lived different lives: over 90 days, 15-minute ticks broke 40 commitments where daily ticks broke 7. Needs now count whole units on the world clock, and every tick size gives the same town.
+- The planner looked exactly 24 hours ahead, but rotating slots put a resident's next turn anywhere from under two hours to almost two days away. It now looks as far as the real next turn.
+- A starving resident chose to report a delay and was then stopped by hunger from reporting it, so the promise quietly broke. They now eat first, keep the promise for tomorrow when there is a tomorrow, and otherwise report the delay. Day 90 now holds 108 fulfilled, 7 delayed, and none broken.
+- Model replies that arrived but failed validation were not counted as fallbacks. They are now.
+- **Open question:** the model's choice does change the world. Forcing the route or the notice in the season fixture gives different 90-day towns. But the ordinary town never offers the choice: across a deterministic 90-day run Sal is never once caught between two reachable promises that cannot both be kept, and in the authored fixture DeepSeek picks what the rules pick. Making its vote matter means authoring tighter deadlines or widening what it may decide.
+
 ## What is deliberately true now
 
 Ordinary code owns time, needs, locations, queues, legality, movement, relationships, obligations, and consequences. The model may propose a bounded intent but cannot write world state. The dashboard reads projections and events; it does not contain simulation rules.

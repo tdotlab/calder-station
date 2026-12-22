@@ -324,6 +324,33 @@ test("a failed model request falls back without stopping the town", async () => 
   assert.ok(events.some((event) => event.type === "model-fallback" && event.reason === "network_error"));
 });
 
+test("a model answer that fails validation is recorded as a fallback with its token cost", async () => {
+  const { town } = makeTown({
+    DEEPSEEK_API_KEY: "test-key",
+    DEEPSEEK_FETCH: async () => new Response(JSON.stringify({
+      id: "chatcmpl-town-invalid",
+      model: "deepseek-v4-flash",
+      choices: [{ finish_reason: "stop", message: { content: "not json" } }],
+      usage: { prompt_tokens: 400, completion_tokens: 80, total_tokens: 480 },
+    }), { status: 200 }),
+  });
+  const initial = createInitialTown();
+  initial.residents.find(({ id }) => id === "sal").nextDecisionAt = "2026-08-31T00:30:00.000Z";
+  addSalConflict(initial, "2026-08-31T00:30:00.000Z");
+  town.persist(initial);
+
+  await town.alarm({ wallClock: new Date("2026-08-31T00:00:00.000Z") });
+  const state = await (await town.fetch(new Request("https://town.internal/state"))).json();
+
+  assert.equal(state.stats.modelCalls, 0);
+  assert.equal(state.stats.modelAttempts, 1);
+  assert.equal(state.stats.modelFallbacks, 1);
+  assert.equal(state.stats.modelPromptTokens, 400);
+  const sal = state.residents.find(({ id }) => id === "sal");
+  assert.equal(sal.dailyPlan.model.fallback, true);
+  assert.equal(sal.dailyPlan.model.errorCode, "invalid_json");
+});
+
 test("the model experiment defers its request during a provider peak window", async () => {
   let calls = 0;
   const { town } = makeTown({

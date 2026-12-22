@@ -169,3 +169,15 @@ export function spreadDailyDecisionTimes({ day, residentIds } = {}) {
     };
   });
 }
+
+/** The next routine planning turn for one resident, strictly after `after`. */
+export function nextDecisionTime({ residentId, residentIds, after } = {}) {
+  const reference = asDate(after);
+  for (let dayOffset = 0; dayOffset < 370; dayOffset += 1) {
+    const day = new Date(startOfUtcDay(reference).getTime() + dayOffset * DAY_MS);
+    const slot = spreadDailyDecisionTimes({ day, residentIds })
+      .find((candidate) => candidate.residentId === residentId);
+    if (slot && slot.scheduledAt > reference) return slot.scheduledAt;
+  }
+  throw new RangeError(`Unable to schedule resident: ${residentId}`);
+}

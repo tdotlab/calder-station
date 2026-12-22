@@ -1,5 +1,6 @@
 import {
   openObligationFor,
+  recoveryAction,
   scriptedObligationPlan,
 } from "./obligations.js";
 import { modelCallPolicy } from "./scheduler.js";
@@ -20,7 +21,7 @@ export function modelConflictCandidates(town, resident, now) {
 
 export function modelConflictEligible(town, resident, now) {
   if (resident?.id !== MODEL_RESIDENT_ID) return false;
-  if (resident.hunger >= 94 || resident.energy <= 12) return false;
+  if (recoveryAction(resident)) return false;
   const candidates = modelConflictCandidates(town, resident, now)
     .filter((obligation) => projectObligationOrder(town, resident, [obligation], now).allMeet);
   if (candidates.length < 2) return false;
@@ -74,9 +75,11 @@ export async function planResidentDecision({ town, resident, now }, {
       ...scripted(),
       modelTelemetry: {
         attempted: true,
-        fallback: true,
         model: env.DEEPSEEK_MODEL || DEFAULT_DEEPSEEK_MODEL,
         ...(error.telemetry ?? {}),
+        // A response that arrived but failed validation carries its own token
+        // counts with fallback: false. The plan being returned is still ours.
+        fallback: true,
         errorCode: error.code ?? "request_failed",
       },
     };

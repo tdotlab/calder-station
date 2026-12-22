@@ -7,6 +7,10 @@ export const OBLIGATION_CHOICES = Object.freeze(["fulfill", "report_delay"]);
 export const MAX_PLAN_ACTIONS = 5;
 export const MAX_ACTION_OFFSET_MINUTES = 24 * 60;
 
+// Past these points the executor overrides an intention with a meal or a rest.
+export const HARD_HUNGER = 94;
+export const HARD_FATIGUE = 12;
+
 function dayKey(value) {
   return new Date(value).toISOString().slice(0, 10);
 }

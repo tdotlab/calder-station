@@ -8,6 +8,7 @@ const store = {
   refreshedAt: null,
   selectedLocationId: "square",
   selectedResidentId: "mara",
+  residentQuery: "",
 };
 
 const CONSEQUENTIAL_EVENT_TYPES = new Set([
@@ -563,8 +564,19 @@ function residentDossier(resident, { compact = false } = {}) {
   `;
 }
 
+function filterResidents() {
+  const query = store.residentQuery.trim().toLowerCase();
+  document.querySelectorAll("[data-resident-filter]").forEach((row) => {
+    row.hidden = Boolean(query) && !row.dataset.residentFilter.includes(query);
+  });
+}
+
 function renderResidents() {
   const { town } = store;
+  // The register redraws every minute; keep a search in progress alive.
+  const searching = document.activeElement?.id === "resident-search"
+    ? document.activeElement.selectionStart
+    : null;
   const selected = selectedResident();
   if (selected) store.selectedResidentId = selected.id;
 
@@ -580,7 +592,7 @@ function renderResidents() {
       <aside class="resident-index">
         <header><p class="eyebrow">Name index</p><h2>Town register</h2></header>
         <label class="resident-search-label" for="resident-search">Find a resident</label>
-        <input id="resident-search" class="resident-search" type="search" placeholder="Name or occupation" autocomplete="off">
+        <input id="resident-search" class="resident-search" type="search" placeholder="Name or occupation" autocomplete="off" value="${escapeHtml(store.residentQuery)}">
         <div class="resident-index-list">
           ${town.residents.map((resident, index) => `
             <button
@@ -607,6 +619,13 @@ function renderResidents() {
       <span>${town.stats.encounterCount ?? 0} social encounters</span>
     </section>
   `;
+
+  filterResidents();
+  if (searching !== null) {
+    const input = document.querySelector("#resident-search");
+    input.focus();
+    input.setSelectionRange(searching, searching);
+  }
 }
 
 function renderResidentDetail(id) {
@@ -655,7 +674,7 @@ function render() {
   if (path === "/") return renderOverview();
   if (path === "/map") return renderMap();
   if (path === "/residents") return renderResidents();
-  if (path.startsWith("/residents/")) return renderResidentDetail(decodeURIComponent(path.split("/")[2] || ""));
+  if (path.startsWith("/residents/")) return renderResidentDetail(path.split("/")[2] || "");
   return renderNotFound();
 }
 
@@ -728,10 +747,8 @@ document.addEventListener("click", (event) => {
 
 document.addEventListener("input", (event) => {
   if (event.target.id !== "resident-search") return;
-  const query = event.target.value.trim().toLowerCase();
-  document.querySelectorAll("[data-resident-filter]").forEach((row) => {
-    row.hidden = Boolean(query) && !row.dataset.residentFilter.includes(query);
-  });
+  store.residentQuery = event.target.value;
+  filterResidents();
 });
 
 window.addEventListener("popstate", render);
